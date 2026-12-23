@@ -1,0 +1,301 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper,margin=0.78in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[dvipsnames,table]{xcolor}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage{xurl}
+\usepackage{hyperref}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{titlesec}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{ragged2e}
+
+\urlstyle{tt}
+\hypersetup{
+  colorlinks=true,
+  linkcolor=MidnightBlue,
+  urlcolor=MidnightBlue,
+  citecolor=MidnightBlue,
+  pdftitle={Cross-Exchange Partial-Fill Hedgeability: Hyperliquid vs Lighter, Pacifica, StandX},
+  pdfauthor={ChatGPT for djienne}
+}
+
+\definecolor{darkblue}{HTML}{17324D}
+\definecolor{lightblue}{HTML}{EAF2FA}
+\definecolor{lightgray}{HTML}{F4F6F8}
+\definecolor{warnbg}{HTML}{FFF4E5}
+\definecolor{okgreen}{HTML}{0F6B4A}
+\definecolor{badred}{HTML}{A83232}
+\definecolor{muted}{HTML}{657282}
+
+\titleformat{\section}{\Large\bfseries\color{darkblue}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\large\bfseries\color{darkblue}}{\thesubsection}{0.6em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries\color{darkblue}}{\thesubsubsection}{0.6em}{}
+\setlist[itemize]{leftmargin=*,itemsep=0.25em,topsep=0.25em}
+\setlist[enumerate]{leftmargin=*,itemsep=0.25em,topsep=0.25em}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlength{\headheight}{14pt}
+\renewcommand{\arraystretch}{1.22}
+
+\newcolumntype{Y}{>{\RaggedRight\arraybackslash}X}
+\newcolumntype{P}[1]{>{\RaggedRight\arraybackslash}p{#1}}
+\newcommand{\bad}{\textcolor{badred}{\textbf{No}}}
+\newcommand{\ok}{\textcolor{okgreen}{\textbf{Yes}}}
+\newcommand{\caution}{\textcolor{Orange}{\textbf{Conditional}}}
+\newcommand{\code}[1]{\texttt{\detokenize{#1}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\textcolor{muted}{Cross-Exchange Partial-Fill Hedgeability}}
+\rhead{\textcolor{muted}{May 31, 2026}}
+\cfoot{\textcolor{muted}{Page \thepage\ of \pageref{LastPage}}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\lstdefinestyle{codeblock}{
+  basicstyle=\ttfamily\small,
+  backgroundcolor=\color{lightgray},
+  frame=single,
+  rulecolor=\color{lightgray},
+  breaklines=true,
+  columns=fullflexible,
+  keepspaces=true
+}
+
+\sloppy
+\begin{document}
+
+\begin{titlepage}
+\centering
+\vspace*{0.65in}
+{\Huge\bfseries\color{darkblue} Cross-Exchange Market Making\\[0.18em] Partial-Fill Hedgeability Report\par}
+\vspace{0.35in}
+{\Large Hyperliquid vs Lighter, Pacifica, and StandX\par}
+\vspace{0.55in}
+\fcolorbox{darkblue}{lightblue}{\parbox{0.86\textwidth}{\centering\large\bfseries
+Conclusion: no clean symmetric candidate was identified for strict one-lot partial-fill hedging.\\[0.4em]
+The routes are usable only with fill aggregation, maker-size controls, or a hedge threshold.}}
+\vfill
+{\large Prepared for djienne\par}
+{\large May 31, 2026\par}
+\vspace*{0.4in}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Executive summary}
+
+The goal was to find crypto markets where the smallest possible partial fill on one venue can be immediately hedged as a same-sized market order on another venue. The preferred target was spot, but the reviewed venues mostly expose or document perpetual markets for the relevant overlapping assets.
+
+\fcolorbox{badred}{warnbg}{\parbox{0.96\textwidth}{\textbf{Bottom line.} For the strict requirement - a one-lot or minimum partial fill on venue A must be hedgeable immediately as a standalone same-sized market order on venue B - I would reject all reviewed routes. Several routes have matching lot/amount steps, but the standalone market-order minimum notional or minimum quantity makes the smallest partial fill non-hedgeable.}}
+
+The best practical routes are still useful if the strategy is changed from ``hedge every partial fill'' to ``aggregate dust until a hedge threshold is reached'':
+
+\begin{enumerate}
+  \item \textbf{Hyperliquid \(\leftrightarrow\) Pacifica BTC perp}: matching base lot of \code{0.00001 BTC}; hedge threshold around \code{0.00014 BTC} using the price snapshot in this report.
+  \item \textbf{Hyperliquid \(\leftrightarrow\) Pacifica ETH perp}: matching base lot of \code{0.0001 ETH}; hedge threshold around \code{0.0050 ETH}.
+  \item \textbf{Hyperliquid \(\leftrightarrow\) Lighter BTC/ETH perp}: matching amount steps in published contract specs, but Lighter live \code{min_base_amount} and \code{min_quote_amount} must be fetched before enabling.
+  \item \textbf{HYPE}: interesting but not clean. Lighter and StandX publish HYPE perps, while Hyperliquid spot HYPE should be checked through live \code{spotMeta}. Any spot-perp trade carries basis and funding risk.
+\end{enumerate}
+
+\section{Decision rule}
+
+The relevant unit is not just the exchange's size step. A market-order hedge must satisfy the hedge venue's quantity precision \emph{and} its standalone minimum quantity/notional constraints.
+
+For a hedge venue, define:
+
+\begin{equation}
+\text{effective hedge minimum} = \max\left(\text{minimum quantity},\; \left\lceil\frac{\text{minimum notional}}{\text{reference price}\times \text{lot size}}\right\rceil \times \text{lot size}\right)
+\end{equation}
+
+A route is strictly safe only if:
+
+\begin{equation}
+\text{minimum possible partial fill on maker venue} \geq \text{effective standalone hedge minimum on hedge venue}
+\end{equation}
+
+and the partial fill is a valid multiple of the hedge venue's lot size.
+
+\subsection{Important interpretation}
+
+A venue may require every incoming order to be at least \$10 notional, but the matching engine may still create a partial fill much smaller than \$10 if it fills only a small slice of a larger resting order. This is the key failure mode for cross-exchange hedging: the maker fill can be one lot, while the hedge venue rejects a same-sized market order because it is below its order minimum.
+
+\section{Source-backed venue notes}
+
+\subsection{Hyperliquid}
+
+Hyperliquid size precision is controlled by \code{szDecimals}; sizes are rounded to the \code{szDecimals} of the asset, and \code{szDecimals} is obtained from the \code{meta} response to the info endpoint. Hyperliquid's price precision formula also depends on whether the market is a perp or spot, with \code{MAX_DECIMALS = 6} for perps and \code{MAX_DECIMALS = 8} for spot.\footnote{Hyperliquid Docs, Tick and lot size: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size}.}
+
+Hyperliquid's documented order rejection strings include \code{MinTradeNtl}: ``Order must have minimum value of \$10'' and \code{MinTradeSpotNtl}: ``Order must have minimum value of 10 \{quote\_token\}.''\footnote{Hyperliquid Docs, Error responses: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/error-responses}.}
+
+Hyperliquid spot markets require separate care: spot metadata is retrieved through \code{spotMeta} / \code{spotMetaAndAssetCtxs}, and some spot markets are addressed by \code{@index} rather than the display pair name. Hyperliquid's docs give HYPE as an example: HYPE spot is \code{@107} on mainnet because the token index is 150 and the spot pair has tokens \code{[150, 0]}.\footnote{Hyperliquid Docs, Info endpoint / Spot: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot}; Hyperliquid Docs, Info endpoint: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint}.}
+
+\subsection{Lighter}
+
+Lighter's published contract-specification table shows these relevant amount steps: BTC \code{0.00001}, ETH \code{0.0001}, SOL \code{0.001}, and HYPE \code{0.01}.\footnote{Lighter Docs, Contract Specifications: \url{https://docs.lighter.xyz/trading/contract-specifications}.}
+
+Lighter's \code{orderBooks} API metadata exposes per-market minimum base amount, minimum quote amount, and the supported size, price, and quote decimal counts. This means the production system should not rely on a static table; it should fetch live market metadata before enabling a route.\footnote{Lighter API Reference, \code{orderBooks}: \url{https://apidocs.lighter.xyz/reference/orderbooks}.}
+
+\subsection{Pacifica}
+
+Pacifica's market info endpoint returns market specifications for all trading pairs. Its examples include ETH with \code{lot_size = 0.0001} and \code{min_order_size = 10}, and BTC with \code{lot_size = 0.00001} and \code{min_order_size = 10}. The field description says \code{min_order_size} is denominated in USD.\footnote{Pacifica Docs, Get market info: \url{https://pacifica.gitbook.io/docs/api-documentation/api/rest-api/markets/get-market-info}.}
+
+Pacifica also states that request \code{amount} fields must be multiples of \code{lot_size}; incorrectly rounded amounts are rejected.\footnote{Pacifica Docs, Tick and lot size: \url{https://docs.pacifica.fi/api-documentation/api/tick-and-lot-size}.}
+
+\subsection{StandX}
+
+StandX's contract specifications list perpetual markets for BTC-USD, ETH-USD, XAG-USD, XAU-USD, CL-USD, and HYPE-USD. The relevant minimum trade amounts are BTC \code{0.0001 BTC}, ETH \code{0.001 ETH}, and HYPE \code{0.1 HYPE}.\footnote{StandX Docs, Contract Specifications: \url{https://docs.standx.com/docs/stand-x-perps-solutions/contract-specifications}.}
+
+The StandX Perps API reference currently lists only BTC-USD, ETH-USD, XAU-USD, and XAG-USD as available API symbols. This makes HYPE ambiguous from an API-integration standpoint unless \code{query_symbol_info} confirms it live.\footnote{StandX Docs, Perps API Reference: \url{https://docs.standx.com/standx-api/perps-reference}.}
+
+\section{Price snapshot and effective hedge thresholds}
+
+The calculations below use a price snapshot taken during the analysis session on May 31, 2026:
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Asset & Price snapshot & Raw lot assumed/observed & \$10-rounded effective minimum \\
+\midrule
+BTC & \$73,792.00 & 0.00001 BTC & 0.00014 BTC \\
+ETH & \$2,021.90 & 0.0001 ETH & 0.0050 ETH \\
+HYPE & \$67.27 & 0.01 HYPE & 0.15 HYPE \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+These values are illustrative. A production bot should recompute them using the current mark, index, or executable price and then round up to the hedge venue's lot size.
+
+\section{Route matrix}
+
+{\small\setlength{\tabcolsep}{3pt}%
+\begin{longtable}{@{}P{0.20\textwidth}P{0.10\textwidth}P{0.22\textwidth}P{0.10\textwidth}P{0.29\textwidth}@{}}
+\caption{Strict same-size partial-fill hedgeability.}\label{tab:routes}\\
+\toprule
+Route & Market & Lot / amount-step comparison & Strict hedge? & Reason \\
+\midrule
+\endfirsthead
+\toprule
+Route & Market & Lot / amount-step comparison & Strict hedge? & Reason \\
+\midrule
+\endhead
+Hyperliquid \(\leftrightarrow\) Lighter & BTC perp & HL BTC perp commonly uses \code{0.00001}; Lighter publishes \code{0.00001}. & \bad & One raw lot is about \$0.74 in the price snapshot, below a standalone \$10-style hedge minimum. \\
+\addlinespace
+Hyperliquid \(\leftrightarrow\) Lighter & ETH perp & HL ETH perp commonly uses \code{0.0001}; Lighter publishes \code{0.0001}. & \bad & One raw lot is about \$0.20, far below a standalone \$10 hedge minimum. \\
+\addlinespace
+Hyperliquid spot/perp \(\leftrightarrow\) Lighter & HYPE & Lighter publishes HYPE amount step \code{0.01}; Hyperliquid HYPE spot must be checked through live \code{spotMeta}. & \bad & \code{0.01 HYPE} is only about \$0.67. A spot-perp implementation also has basis/funding risk. \\
+\addlinespace
+Hyperliquid \(\leftrightarrow\) Pacifica & BTC perp & Pacifica publishes BTC \code{lot_size = 0.00001}; Hyperliquid BTC lot is usually \code{0.00001}. & \bad & Lot sizes match, but a one-lot partial fill is below both venues' standalone minimum notional. \\
+\addlinespace
+Hyperliquid \(\leftrightarrow\) Pacifica & ETH perp & Pacifica publishes ETH \code{lot_size = 0.0001}; Hyperliquid ETH lot is usually \code{0.0001}. & \bad & Lot sizes match, but one lot is below the standalone minimum notional. \\
+\addlinespace
+Hyperliquid \(\leftrightarrow\) StandX & BTC perp & StandX minimum trade amount is \code{0.0001 BTC}; Hyperliquid can represent smaller sizes. & \bad & Not symmetric. At the price snapshot, \code{0.0001 BTC} is only about \$7.38, below Hyperliquid's \$10-style standalone order floor. \\
+\addlinespace
+Hyperliquid \(\leftrightarrow\) StandX & ETH perp & StandX minimum trade amount is \code{0.001 ETH}; Hyperliquid can represent smaller sizes. & \bad & \code{0.001 ETH} is about \$2.02 in the price snapshot, below Hyperliquid's effective \code{0.0050 ETH} threshold. \\
+\addlinespace
+Hyperliquid \(\leftrightarrow\) StandX & HYPE & StandX contract specs list \code{0.1 HYPE}; API symbol support should be confirmed live. & \bad & \code{0.1 HYPE} is about \$6.73 in the price snapshot, below a \$10-style Hyperliquid hedge threshold. \\
+\bottomrule
+\end{longtable}}
+
+\section{Candidate ranking under a practical dust-aggregation model}
+
+If the strategy can aggregate dust until the hedge venue accepts the order, the following ranking is reasonable:
+
+\begin{enumerate}
+  \item \textbf{Hyperliquid \(\leftrightarrow\) Pacifica BTC perp}. Best structure: matching lot size and both venues expose clear lot/min-notional metadata. Hedge only when accumulated base exposure reaches at least the max of both effective minimums.
+  \item \textbf{Hyperliquid \(\leftrightarrow\) Pacifica ETH perp}. Same benefit as BTC; hedge threshold is larger in base units because ETH is cheaper.
+  \item \textbf{Hyperliquid \(\leftrightarrow\) Lighter BTC/ETH perp}. Lot steps match in published docs, but enable only after live \code{orderBooks} confirms the current base and quote minimums.
+  \item \textbf{HYPE}. Only if the strategy intentionally trades spot-perp or perp-perp basis/funding exposure. Do not treat it as clean spot-to-spot hedging.
+  \item \textbf{StandX}. Treat as one-way or conditional only, and verify live \code{query_symbol_info}. At the price snapshot, StandX's minimum BTC, ETH, and HYPE quantities are still too small to guarantee immediate Hyperliquid hedging as standalone market orders.
+\end{enumerate}
+
+\section{Implementation checklist}
+
+\subsection{Pre-trade metadata checks}
+
+Before enabling any route, pull and cache:
+
+\begin{itemize}
+  \item Base lot size / amount step on both venues.
+  \item Minimum base quantity and minimum quote/notional on both venues.
+  \item Current executable reference price for the hedge side, not just a stale index.
+  \item API symbol mapping, especially Hyperliquid spot \code{@index} and StandX API symbol availability.
+  \item Whether reduce-only close orders have different minimum-notional rules. Do not rely on close exceptions for normal maker hedging.
+\end{itemize}
+
+\subsection{Fill handling}
+
+Use a per-symbol residual accumulator:
+
+\begin{lstlisting}[style=codeblock]
+residual_base += maker_fill_base
+
+threshold = max(
+    maker_lot,
+    hedge_lot,
+    hedge_min_base_qty,
+    ceil_to_lot(hedge_min_notional / hedge_reference_price, hedge_lot)
+)
+
+if abs(residual_base) >= threshold:
+    hedge_size = floor_to_lot(abs(residual_base), hedge_lot)
+    send_market_order(side=opposite_side, size=hedge_size)
+    residual_base -= sign(residual_base) * hedge_size
+else:
+    keep_residual_as_inventory_dust()
+\end{lstlisting}
+
+\subsection{Risk controls}
+
+\begin{itemize}
+  \item \textbf{Inventory cap}: cap accumulated unhedged dust by base and by USD value.
+  \item \textbf{Time cap}: force hedge or widen quotes if dust remains unhedged for too long.
+  \item \textbf{Price band}: do not market hedge if mark/index vs top-of-book divergence exceeds your threshold.
+  \item \textbf{Kill switch}: disable a route if any exchange rejects an order for minimum size, minimum notional, or precision.
+  \item \textbf{Remainder logic}: after a partial hedge, preserve the residual if it is below hedge threshold; do not repeatedly submit rejected market orders.
+\end{itemize}
+
+\section{Final recommendation}
+
+For the exact requirement stated - ``if one exchange gets the minimum partial fill, the other exchange must be able to do a market order with the same size'' - do \textbf{not} enable any of the reviewed routes without an additional constraint that prevents sub-threshold partial fills.
+
+The safest implementation path is:
+
+\begin{enumerate}
+  \item Start with Hyperliquid \(\leftrightarrow\) Pacifica BTC/ETH perps.
+  \item Enforce a minimum quote size or order-shaping rule so the smallest expected maker fill is above both venues' effective hedge minimums.
+  \item Add dust aggregation so any smaller partial fill is accumulated until hedgeable.
+  \item Only then consider Lighter BTC/ETH perps after live metadata confirms the current base and quote minimums.
+  \item Treat StandX as conditional and not symmetric unless live API metadata and current prices prove otherwise.
+\end{enumerate}
+
+\section{Reference URLs}
+
+\begin{enumerate}
+  \item Hyperliquid Tick and lot size: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/tick-and-lot-size}
+  \item Hyperliquid Error responses: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/error-responses}
+  \item Hyperliquid Info endpoint: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint}
+  \item Hyperliquid Spot info endpoint: \url{https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint/spot}
+  \item Lighter Contract Specifications: \url{https://docs.lighter.xyz/trading/contract-specifications}
+  \item Lighter \code{orderBooks} API reference: \url{https://apidocs.lighter.xyz/reference/orderbooks}
+  \item Pacifica Get market info: \url{https://pacifica.gitbook.io/docs/api-documentation/api/rest-api/markets/get-market-info}
+  \item Pacifica Tick and lot size: \url{https://docs.pacifica.fi/api-documentation/api/tick-and-lot-size}
+  \item StandX Contract Specifications: \url{https://docs.standx.com/docs/stand-x-perps-solutions/contract-specifications}
+  \item StandX Perps API Reference: \url{https://docs.standx.com/standx-api/perps-reference}
+\end{enumerate}
+
+\end{document}
